@@ -1,0 +1,8 @@
+{
+  "appId": "com.qingjian.reader",
+  "appName": "青简阅读",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}
