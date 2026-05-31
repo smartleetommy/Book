@@ -25,6 +25,7 @@ let activeView = "shelf";
 let readerFont = 20;
 let activeBookId = null;
 let searchValue = "";
+let readerHistoryId = 0;
 let appState = loadState();
 
 const navList = document.querySelector("#navList");
@@ -404,14 +405,23 @@ function openReader(bookId = appState.currentBookId) {
   readerSlider.value = book.position || 0;
   readerPercent.textContent = `已读 ${book.position || 0}%`;
   document.querySelector("#readerTime").textContent = `${book.minutes || 0} 分钟已记录`;
+  const wasOpen = readerOverlay.classList.contains("open");
   readerOverlay.classList.add("open");
   readerOverlay.setAttribute("aria-hidden", "false");
+  if (!wasOpen) {
+    readerHistoryId += 1;
+    history.pushState({ ...(history.state || {}), qingjianReader: readerHistoryId }, "", window.location.href);
+  }
   renderContent();
 }
 
-function closeReader() {
+function closeReader(options = {}) {
+  const wasOpen = readerOverlay.classList.contains("open");
   readerOverlay.classList.remove("open");
   readerOverlay.setAttribute("aria-hidden", "true");
+  if (wasOpen && !options.fromHistory && history.state?.qingjianReader) {
+    history.back();
+  }
 }
 
 function updateProgress(value) {
@@ -539,6 +549,12 @@ readerSlider.addEventListener("input", event => {
 });
 document.addEventListener("keydown", event => {
   if (event.key === "Escape") closeReader();
+});
+
+window.addEventListener("popstate", () => {
+  if (readerOverlay.classList.contains("open")) {
+    closeReader({ fromHistory: true });
+  }
 });
 
 if (appState.theme === "dark") {
