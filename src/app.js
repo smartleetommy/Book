@@ -1,3 +1,5 @@
+import { strFromU8, unzipSync } from "./vendor/fflate.js";
+
 const STORAGE_KEY = "qingjian.reader.real-data.v1";
 const MAX_BOOK_CHARS = 900000;
 
@@ -321,22 +323,15 @@ function normalizeText(fileName, text, kind) {
   return text.replace(/\r\n/g, "\n").trim();
 }
 
-function makeBookFromFile(file, text) {
-  const extension = file.name.split(".").pop()?.toLowerCase() || "txt";
-  const kind = ["md", "markdown"].includes(extension) ? "md" : ["html", "htm"].includes(extension) ? "html" : extension === "epub" ? "epub" : "txt";
-  const isEpub = kind === "epub";
-  const content = isEpub
-    ? `《${basename(file.name)}》已作为 EPUB 文件导入。\n\n当前离线版本已经保存了真实文件名、大小和导入记录，但还没有内置 EPUB 解包解析器。请先导入 TXT / Markdown / HTML 阅读正文；下一步可接入 EPUB 解析。`
-    : normalizeText(file.name, text, kind).slice(0, MAX_BOOK_CHARS);
-
+function makeBookRecord(file, details) {
   return {
     id: uid("book"),
-    title: basename(file.name),
-    author: "本地导入",
+    title: details.title || basename(file.name),
+    author: details.author || "本地导入",
     fileName: file.name,
     size: file.size,
-    kind,
-    content,
+    kind: details.kind,
+    content: details.content.slice(0, MAX_BOOK_CHARS),
     createdAt: Date.now(),
     lastOpenedAt: Date.now(),
     progress: 0,
@@ -344,6 +339,113 @@ function makeBookFromFile(file, text) {
     minutes: 0,
     color: colors[appState.books.length % colors.length]
   };
+}
+
+function zipPath(path) {
+  const segments = path.replaceAll("\\", "/").replace(/^\/+/, "").split("/");
+  const stack = [];
+  for (const segment of segments) {
+    if (!segment || segment === ".") continue;
+    if (segment === "..") stack.pop();
+    else stack.push(segment);
+  }
+  return stack.join("/");
+}
+
+function resolveZipPath(baseDir, href) {
+  const plainHref = href.split("#")[0];
+  try {
+    return zipPath(`${baseDir}/${decodeURIComponent(plainHref)}`);
+  } catch {
+    return zipPath(`${baseDir}/${plainHref}`);
+  }
+}
+
+function zipEntry(entries, path) {
+  const wanted = zipPath(path);
+  return entries[wanted] || entries[Object.keys(entries).find(name => name.toLowerCase() === wanted.toLowerCase())];
+}
+
+function xmlText(document, localName) {
+  const node = Array.from(document.getElementsByTagName("*")).find(item => item.localName === localName);
+  return node?.textContent?.trim() || "";
+}
+
+function htmlToPlainText(html) {
+  const document = new DOMParser().parseFromString(html, "text/html");
+  document.querySelectorAll("script, style, nav, svg").forEach(node => node.remove());
+  return (document.body?.innerText || document.documentElement?.textContent || "")
+    .split(/\n+/)
+    .map(line => line.trim())
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+async function parseEpubFile(file) {
+  const entries = unzipSync(new Uint8Array(await file.arrayBuffer()));
+  const container = zipEntry(entries, "META-INF/container.xml");
+  if (!container) throw new Error("EPUB 缺少 META-INF/container.xml。");
+
+  const containerXml = new DOMParser().parseFromString(strFromU8(container), "application/xml");
+  const opfPath = containerXml.querySelector("rootfile")?.getAttribute("full-path");
+  if (!opfPath) throw new Error("EPUB 没有声明 OPF 目录。");
+
+  const opfEntry = zipEntry(entries, opfPath);
+  if (!opfEntry) throw new Error("EPUB 的 OPF 文件不存在。");
+
+  const opfXml = new DOMParser().parseFromString(strFromU8(opfEntry), "application/xml");
+  const opfDir = zipPath(opfPath).split("/").slice(0, -1).join("/");
+  const manifest = new Map();
+  Array.from(opfXml.getElementsByTagName("*"))
+    .filter(node => node.localName === "item")
+    .forEach(item => {
+      const id = item.getAttribute("id");
+      const href = item.getAttribute("href");
+      if (id && href) {
+        manifest.set(id, {
+          href,
+          mediaType: item.getAttribute("media-type") || ""
+        });
+      }
+    });
+
+  const chapterIds = Array.from(opfXml.getElementsByTagName("*"))
+    .filter(node => node.localName === "itemref")
+    .map(item => item.getAttribute("idref"))
+    .filter(Boolean);
+
+  const chapters = chapterIds.map(id => manifest.get(id)).filter(Boolean);
+  const readableChapters = chapters.filter(item =>
+    /html|xhtml|xml/i.test(item.mediaType) || /\.(xhtml|html?|xml)$/i.test(item.href)
+  );
+
+  const content = readableChapters.map(chapter => {
+    const entry = zipEntry(entries, resolveZipPath(opfDir, chapter.href));
+    return entry ? htmlToPlainText(strFromU8(entry)) : "";
+  }).filter(Boolean).join("\n\n");
+
+  if (!content.trim()) throw new Error("EPUB 未找到可读取的正文，可能是 DRM 加密书或目录异常。");
+
+  return makeBookRecord(file, {
+    kind: "epub",
+    title: xmlText(opfXml, "title") || basename(file.name),
+    author: xmlText(opfXml, "creator") || "本地导入",
+    content
+  });
+}
+
+async function makeBookFromFile(file) {
+  const extension = file.name.split(".").pop()?.toLowerCase() || "txt";
+  const kind = ["md", "markdown"].includes(extension) ? "md" : ["html", "htm"].includes(extension) ? "html" : extension === "epub" ? "epub" : "txt";
+  if (kind === "epub") return parseEpubFile(file);
+
+  const text = await readFileAsText(file);
+  return makeBookRecord(file, {
+    kind,
+    title: basename(file.name),
+    author: "本地导入",
+    content: normalizeText(file.name, text, kind)
+  });
 }
 
 function readFileAsText(file) {
@@ -357,11 +459,19 @@ function readFileAsText(file) {
 
 async function importBooks(files) {
   const imported = [];
+  const failed = [];
   for (const file of files) {
-    const ext = file.name.split(".").pop()?.toLowerCase();
-    const text = ext === "epub" ? "" : await readFileAsText(file);
-    imported.push(makeBookFromFile(file, text));
+    try {
+      imported.push(await makeBookFromFile(file));
+    } catch (error) {
+      failed.push(`${file.name}：${error.message || "无法解析"}`);
+    }
   }
+
+  if (failed.length) {
+    alert(`以下文件没有导入成功：\n\n${failed.join("\n")}`);
+  }
+  if (!imported.length) return;
 
   appState.books.unshift(...imported);
   appState.currentBookId = imported[0]?.id || appState.currentBookId;
