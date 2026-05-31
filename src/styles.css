@@ -40,6 +40,15 @@ button {
   cursor: pointer;
 }
 
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
 .app-shell {
   display: grid;
   grid-template-columns: 252px 1fr;
@@ -277,6 +286,9 @@ button {
 }
 
 .ghost-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   height: 38px;
   padding: 0 14px;
   border: 1px solid var(--line);
@@ -411,11 +423,34 @@ button {
 .rail-card,
 .feed-item,
 .rank-row,
-.note-card {
+.note-card,
+.empty-state,
+.import-panel {
   padding: 16px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: rgba(255, 255, 255, 0.47);
+}
+
+.empty-state,
+.import-panel {
+  padding: clamp(24px, 5vw, 44px);
+}
+
+.empty-state h2,
+.import-panel h3 {
+  margin: 0 0 10px;
+}
+
+.empty-state p,
+.import-panel p {
+  max-width: 680px;
+  color: var(--muted);
+  line-height: 1.8;
+}
+
+.import-backup-label {
+  cursor: pointer;
 }
 
 .right-rail {

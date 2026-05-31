@@ -13,15 +13,15 @@
           <div class="brand-mark">青</div>
           <div>
             <strong>青简阅读</strong>
-            <span>沉浸式读书社区</span>
+            <span>本地真实书库</span>
           </div>
         </div>
         <nav class="nav-list" id="navList"></nav>
         <div class="daily-card">
           <span>今日阅读</span>
-          <strong id="todayMinutes">48 分钟</strong>
+          <strong id="todayMinutes">0 分钟</strong>
           <div class="daily-track"><i id="dailyProgress"></i></div>
-          <small>连续 12 天，超过 84% 的读者</small>
+          <small id="dailyHint">导入一本书开始记录</small>
         </div>
       </aside>
 
@@ -29,9 +29,11 @@
         <header class="topbar">
           <label class="search-box">
             <span>⌕</span>
-            <input id="searchInput" type="search" placeholder="搜索书名、作者、讲书、想法" />
+            <input id="searchInput" type="search" placeholder="搜索你的本地书籍、作者、笔记" />
           </label>
           <div class="top-actions">
+            <input id="bookFileInput" class="visually-hidden" type="file" accept=".txt,.md,.markdown,.html,.htm,.epub,text/plain,text/markdown,text/html,application/epub+zip" multiple />
+            <button class="ghost-button" id="importBtn">导入书籍</button>
             <button class="icon-button" id="themeToggle" title="切换阅读氛围">◐</button>
             <button class="text-button" id="openReaderBtn">继续阅读</button>
           </div>
@@ -48,25 +50,20 @@
           <header class="reader-top">
             <button class="icon-button" id="closeReader" title="返回">‹</button>
             <div>
-              <strong id="readerBookTitle">明朝那些事儿</strong>
-              <span id="readerChapter">第七章 风起于青萍</span>
+              <strong id="readerBookTitle">未选择书籍</strong>
+              <span id="readerChapter">导入 TXT / Markdown / HTML 后开始阅读</span>
             </div>
             <div class="reader-tools">
               <button class="icon-button" id="fontMinus" title="缩小字号">A-</button>
               <button class="icon-button" id="fontPlus" title="放大字号">A+</button>
-              <button class="icon-button" id="markBtn" title="划线">⌁</button>
+              <button class="icon-button" id="markBtn" title="记录笔记">⌁</button>
             </div>
           </header>
-          <div class="reader-body" id="readerBody">
-            <p>夜色像一张缓慢铺开的纸，风从城墙边吹过来，把白天留下的喧嚣一点一点抹平。</p>
-            <p>他知道，真正改变命运的时刻往往不会敲锣打鼓。它只是藏在一次迟疑、一次抬头、一次看似普通的选择里。</p>
-            <p>书页在指尖停顿，灯光落在字间，人的心也就跟着安静下来。所谓阅读，大概就是允许另一个世界暂住在自己的身体里。</p>
-            <p>窗外有细小的雨声，屋内有未读完的章节。故事还在往前走，而我们终于学会不急着抵达结尾。</p>
-          </div>
+          <div class="reader-body" id="readerBody"></div>
           <footer class="reader-bottom">
-            <span id="readerPercent">已读 37%</span>
-            <input id="readerSlider" type="range" min="1" max="100" value="37" />
-            <span id="readerTime">本章还需 11 分钟</span>
+            <span id="readerPercent">已读 0%</span>
+            <input id="readerSlider" type="range" min="0" max="100" value="0" />
+            <span id="readerTime">本地保存进度</span>
           </footer>
         </article>
       </div>
