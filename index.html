@@ -13,7 +13,7 @@
           <div class="brand-mark">青</div>
           <div>
             <strong>青简阅读</strong>
-            <span>本地真实书库</span>
+            <span>本地书库</span>
           </div>
         </div>
         <nav class="nav-list" id="navList"></nav>
@@ -28,13 +28,13 @@
       <main class="main-stage">
         <header class="topbar">
           <label class="search-box">
-            <span>⌕</span>
-            <input id="searchInput" type="search" placeholder="搜索你的本地书籍、作者、笔记" />
+            <span class="search-icon">⌕</span>
+            <input id="searchInput" type="search" placeholder="搜索书名、作者、笔记" />
           </label>
           <div class="top-actions">
             <input id="bookFileInput" class="visually-hidden" type="file" accept=".txt,.md,.markdown,.html,.htm,.epub,text/plain,text/markdown,text/html,application/epub+zip" multiple />
-            <button class="ghost-button" id="importBtn">导入书籍</button>
-            <button class="icon-button" id="themeToggle" title="切换阅读氛围">◐</button>
+            <button class="ghost-button" id="importBtn">导入</button>
+            <button class="icon-button" id="themeToggle" title="切换深浅色">◐</button>
             <button class="text-button" id="openReaderBtn">继续阅读</button>
           </div>
         </header>
@@ -51,19 +51,47 @@
             <button class="icon-button" id="closeReader" title="返回">‹</button>
             <div class="reader-title-block">
               <strong id="readerBookTitle">未选择书籍</strong>
-              <span id="readerChapter">导入 TXT / Markdown / HTML 后开始阅读</span>
+              <span id="readerChapter">导入 TXT / Markdown / HTML / EPUB 后开始阅读</span>
             </div>
             <div class="reader-tools">
-              <button class="icon-button" id="fontMinus" title="缩小字号">A-</button>
-              <button class="icon-button" id="fontPlus" title="放大字号">A+</button>
-              <button class="icon-button" id="markBtn" title="记录笔记">⌁</button>
+              <button class="icon-button" id="markBtn" title="记录笔记">✎</button>
+              <button class="icon-button settings-button" id="readerSettingsBtn" title="阅读设置">Aa</button>
             </div>
           </header>
+          <section class="reader-settings" id="readerSettings" aria-hidden="true">
+            <div class="setting-row">
+              <span>字号</span>
+              <div class="setting-actions">
+                <button class="icon-button" id="fontMinus" title="缩小字号">A−</button>
+                <strong id="fontValue">20</strong>
+                <button class="icon-button" id="fontPlus" title="放大字号">A＋</button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <span>页面底色</span>
+              <div class="theme-swatches" aria-label="页面底色">
+                <button data-reader-theme="paper" title="纸白"></button>
+                <button data-reader-theme="warm" title="暖纸"></button>
+                <button data-reader-theme="green" title="青瓷"></button>
+                <button data-reader-theme="night" title="夜读"></button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <span>翻页方式</span>
+              <div class="segmented-control">
+                <button data-page-mode="scroll">滚动</button>
+                <button data-page-mode="page">分页</button>
+              </div>
+            </div>
+            <button class="print-action" id="printBtn">⎙ 导出相关页打印</button>
+          </section>
           <div class="reader-body" id="readerBody"></div>
           <footer class="reader-bottom">
+            <button class="page-step icon-button" id="readerPrev" title="上一页">‹</button>
             <span id="readerPercent">已读 0%</span>
             <input id="readerSlider" type="range" min="0" max="100" value="0" />
             <span id="readerTime">本地保存进度</span>
+            <button class="page-step icon-button" id="readerNext" title="下一页">›</button>
           </footer>
         </article>
       </div>

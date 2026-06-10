@@ -1,30 +1,39 @@
 import { strFromU8, unzipSync } from "./vendor/fflate.js";
+import {
+  pageCharacterLimit as calculatePageCharacterLimit,
+  pageIndexForPosition,
+  pagePosition,
+  paginateText,
+  parsePageRange
+} from "./reader-pages.js";
 
 const STORAGE_KEY = "qingjian.reader.real-data.v1";
 const MAX_BOOK_CHARS = 900000;
 
 const navItems = [
-  { id: "shelf", icon: "▦", label: "书架" },
-  { id: "discover", icon: "✦", label: "动态" },
+  { id: "shelf", icon: "⌂", label: "书架" },
+  { id: "discover", icon: "◌", label: "动态" },
   { id: "store", icon: "＋", label: "导入" },
-  { id: "rank", icon: "↟", label: "统计" },
-  { id: "notes", icon: "⌁", label: "笔记" },
-  { id: "profile", icon: "◌", label: "我的" }
+  { id: "rank", icon: "≋", label: "统计" },
+  { id: "notes", icon: "✎", label: "笔记" },
+  { id: "profile", icon: "◎", label: "我的" }
 ];
 
 const colors = [
-  "linear-gradient(145deg,#1b7868,#163f3a)",
-  "linear-gradient(145deg,#c49a43,#75572c)",
-  "linear-gradient(145deg,#d66b57,#8a352c)",
-  "linear-gradient(145deg,#3a7cc9,#1c426c)",
-  "linear-gradient(145deg,#80936b,#42513a)",
-  "linear-gradient(145deg,#3f4450,#171a21)",
-  "linear-gradient(145deg,#3f9f9a,#23636b)",
-  "linear-gradient(145deg,#d5a25a,#946033)"
+  "linear-gradient(145deg,#335c67,#18333a)",
+  "linear-gradient(145deg,#b7793c,#6e4428)",
+  "linear-gradient(145deg,#a45a52,#60302f)",
+  "linear-gradient(145deg,#557590,#273c52)",
+  "linear-gradient(145deg,#69795d,#354332)",
+  "linear-gradient(145deg,#4a4e5d,#1d2028)",
+  "linear-gradient(145deg,#2f7d75,#1e4d51)",
+  "linear-gradient(145deg,#c09454,#7a5630)"
 ];
 
+const readerThemeLabels = { paper: "纸白", warm: "暖纸", green: "青瓷", night: "夜读" };
+const pageModeLabels = { scroll: "滚动", page: "分页" };
+
 let activeView = "shelf";
-let readerFont = 20;
 let activeBookId = null;
 let searchValue = "";
 let readerHistoryId = 0;
@@ -35,9 +44,11 @@ const contentPane = document.querySelector("#contentPane");
 const rightRail = document.querySelector("#rightRail");
 const searchInput = document.querySelector("#searchInput");
 const readerOverlay = document.querySelector("#readerOverlay");
+const readerPage = document.querySelector("#readerPage");
 const readerSlider = document.querySelector("#readerSlider");
 const readerPercent = document.querySelector("#readerPercent");
 const readerBody = document.querySelector("#readerBody");
+const readerSettings = document.querySelector("#readerSettings");
 const fileInput = document.querySelector("#bookFileInput");
 
 function defaultState() {
@@ -46,7 +57,10 @@ function defaultState() {
     notes: [],
     readingEvents: [],
     currentBookId: null,
-    theme: "light"
+    theme: "light",
+    readerTheme: "paper",
+    readerFont: 20,
+    pageMode: "scroll"
   };
 }
 
@@ -91,8 +105,9 @@ function todayKey(ts = Date.now()) {
 
 function visibleBooks() {
   const q = searchValue.trim().toLowerCase();
-  if (!q) return [...appState.books].sort((a, b) => (b.lastOpenedAt || b.createdAt) - (a.lastOpenedAt || a.createdAt));
-  return appState.books.filter(book => {
+  const sorted = [...appState.books].sort((a, b) => (b.lastOpenedAt || b.createdAt) - (a.lastOpenedAt || a.createdAt));
+  if (!q) return sorted;
+  return sorted.filter(book => {
     const notes = appState.notes.filter(note => note.bookId === book.id).map(note => note.text).join(" ");
     return `${book.title} ${book.author} ${book.fileName} ${notes}`.toLowerCase().includes(q);
   });
@@ -142,7 +157,7 @@ function emptyState(title, text, action = true) {
     <section class="empty-state">
       <h2>${escapeHtml(title)}</h2>
       <p>${escapeHtml(text)}</p>
-      ${action ? `<button class="text-button" data-import>导入 TXT / Markdown / HTML</button>` : ""}
+      ${action ? `<button class="text-button" data-import>导入 TXT / Markdown / HTML / EPUB</button>` : ""}
     </section>
   `;
 }
@@ -162,28 +177,29 @@ function bookCard(book) {
 function shelfView(list = visibleBooks()) {
   const book = currentBook();
   if (!appState.books.length) {
-    contentPane.innerHTML = emptyState("你的真实书架还空着", "导入本地 TXT、Markdown 或 HTML 文件后，书籍内容、阅读进度和笔记都会保存在这台设备。");
+    contentPane.innerHTML = emptyState("书架还空着", "导入本地 TXT、Markdown、HTML 或 EPUB 后，正文、进度和笔记都会保存在这台设备。");
     return;
   }
 
   contentPane.innerHTML = `
     <div class="hero-band">
       <section class="now-reading">
-        <h1>${escapeHtml(book ? `继续读《${book.title}》` : "继续阅读")}</h1>
-        <p>${book ? `进度 ${book.progress || 0}%，最近打开于 ${formatDate(book.lastOpenedAt || book.createdAt)}。所有数据来自你的本地导入文件。` : "选择一本书开始阅读。"}</p>
+        <span class="meta-line">继续阅读</span>
+        <h1>${escapeHtml(book ? book.title : "选一本书，安静开始")}</h1>
+        <p>${book ? `已读 ${book.progress || 0}%，上次打开 ${formatDate(book.lastOpenedAt || book.createdAt)}。` : "选择一本书开始阅读。"}</p>
         <div class="reading-actions">
           <button class="text-button" data-open-reader="${book?.id || ""}">开始阅读</button>
           <button class="ghost-button" data-import>导入新书</button>
           <button class="ghost-button" data-view-jump="notes">查看笔记</button>
         </div>
         <div class="book-tower" aria-hidden="true">
-          ${appState.books.slice(0, 4).map((item, index) => `<i class="spine" style="--h:${150 + index * 24}px;--c:${["#18b57a", "#3a7cc9", "#d66b57", "#c49a43"][index]}"></i>`).join("")}
+          ${appState.books.slice(0, 4).map((item, index) => `<i class="spine" style="--h:${150 + index * 24}px;--c:${["#335c67", "#b7793c", "#a45a52", "#69795d"][index]}"></i>`).join("")}
         </div>
       </section>
       <section class="quote-panel">
-        <span class="meta-line">本地数据</span>
-        <blockquote>${appState.notes[0] ? escapeHtml(appState.notes[0].text) : "还没有笔记。阅读时点击划线按钮即可记录当前进度。"}</blockquote>
-        <button class="ghost-button" data-export>导出数据</button>
+        <span class="meta-line">最近笔记</span>
+        <blockquote>${appState.notes[0] ? escapeHtml(appState.notes[0].text) : "还没有笔记。阅读时点 ✎，就会记录当前位置附近的文字。"}</blockquote>
+        <button class="ghost-button" data-export>导出备份</button>
       </section>
     </div>
     <div class="section-head">
@@ -196,17 +212,17 @@ function shelfView(list = visibleBooks()) {
 
 function discoverView() {
   if (!appState.readingEvents.length) {
-    contentPane.innerHTML = emptyState("还没有真实阅读动态", "打开一本书并调整进度后，这里会生成只属于你的本地阅读动态。", false);
+    contentPane.innerHTML = emptyState("还没有阅读动态", "打开一本书并调整进度后，这里会生成只属于你的本地阅读记录。", false);
     return;
   }
 
   contentPane.innerHTML = `
-    <div class="section-head"><div><h2>阅读动态</h2><span>从你的真实阅读事件生成</span></div></div>
+    <div class="section-head"><div><h2>阅读动态</h2><span>由你的真实阅读事件生成</span></div></div>
     <div class="feed-list">${appState.readingEvents.slice().reverse().slice(0, 30).map(event => {
       const book = appState.books.find(item => item.id === event.bookId);
       return `
         <article class="feed-item">
-          <div class="avatar">我</div>
+          <div class="avatar">阅</div>
           <div><strong>${escapeHtml(book?.title || "已删除书籍")}</strong><p>阅读 ${event.minutes} 分钟，进度到 ${event.progress}%。</p><small class="meta-line">${formatDate(event.at)}</small></div>
         </article>
       `;
@@ -216,10 +232,10 @@ function discoverView() {
 
 function storeView() {
   contentPane.innerHTML = `
-    <div class="section-head"><div><h2>导入本地书籍</h2><span>不再使用假数据，所有内容来自你的文件</span></div></div>
+    <div class="section-head"><div><h2>导入本地书籍</h2><span>所有内容来自你的文件</span></div></div>
     <section class="import-panel">
       <h3>支持格式</h3>
-      <p>TXT、Markdown、HTML 会直接解析正文并保存到本地。EPUB 当前会保存文件记录和元数据，正文解析会在下一版接入完整 EPUB 解包器。</p>
+      <p>TXT、Markdown、HTML 和 EPUB 会解析正文并保存到本地。更换设备或重装 App 前，建议先导出 JSON 备份。</p>
       <div class="reading-actions">
         <button class="text-button" data-import>选择文件</button>
         <button class="ghost-button" data-export>导出备份 JSON</button>
@@ -234,7 +250,7 @@ function storeView() {
 function rankView() {
   const ranked = [...appState.books].sort((a, b) => (b.minutes || 0) - (a.minutes || 0));
   contentPane.innerHTML = `
-    <div class="section-head"><div><h2>真实统计</h2><span>基于本机保存的阅读记录</span></div></div>
+    <div class="section-head"><div><h2>阅读统计</h2><span>基于本机保存的阅读记录</span></div></div>
     <div class="stat-strip">
       <div class="stat"><span class="meta-line">本地书籍</span><strong>${appState.books.length}</strong></div>
       <div class="stat"><span class="meta-line">总阅读</span><strong>${totalReadingMinutes()}m</strong></div>
@@ -261,14 +277,14 @@ function notesView() {
           <strong>${escapeHtml(book?.title || "已删除书籍")}</strong><p>${escapeHtml(note.text)}</p><small class="meta-line">${formatDate(note.createdAt)} · 进度 ${note.progress}%</small>
         </article>
       `;
-    }).join("") || emptyState("还没有笔记", "阅读时点击 ⌁，会把当前进度附近的内容保存为笔记。", false)}</div>
+    }).join("") || emptyState("还没有笔记", "阅读时点 ✎，会把当前选中文字或段落保存为笔记。", false)}</div>
   `;
 }
 
 function profileView() {
   const storageKb = Math.round(new Blob([JSON.stringify(appState)]).size / 1024);
   contentPane.innerHTML = `
-    <div class="section-head"><div><h2>本地账户</h2><span>没有云同步，数据只保存在此设备浏览器存储中</span></div></div>
+    <div class="section-head"><div><h2>本地账户</h2><span>没有云同步，数据只保存在这台设备</span></div></div>
     <div class="stat-strip">
       <div class="stat"><span class="meta-line">书籍</span><strong>${appState.books.length}</strong></div>
       <div class="stat"><span class="meta-line">阅读事件</span><strong>${appState.readingEvents.length}</strong></div>
@@ -276,8 +292,8 @@ function profileView() {
       <div class="stat"><span class="meta-line">存储</span><strong>${storageKb}k</strong></div>
     </div>
     <div class="note-list">
-      <article class="note-card"><strong>真实数据说明</strong><p>书籍、进度、笔记、统计均来自你导入的本地文件和实际阅读行为。</p></article>
-      <article class="note-card"><strong>备份建议</strong><p>更换浏览器、清理缓存或重装 App 前，请先导出 JSON 备份。</p></article>
+      <article class="note-card"><strong>真实数据</strong><p>书籍、进度、笔记、统计均来自你导入的本地文件和实际阅读行为。</p></article>
+      <article class="note-card"><strong>备份建议</strong><p>清理缓存、更换设备或重装 App 前，请先导出 JSON 备份。</p></article>
       <article class="note-card"><strong>隐私</strong><p>当前版本不上传任何书籍内容，也不连接服务器。</p></article>
     </div>
   `;
@@ -291,6 +307,11 @@ function renderRail() {
       ${book ? `<p class="meta-line">${escapeHtml(book.title)}<br>已读 ${book.progress || 0}% · ${book.minutes || 0} 分钟</p><button class="ghost-button" data-open-reader="${book.id}">继续读</button>` : `<p class="meta-line">还没有导入书籍。</p><button class="ghost-button" data-import>导入</button>`}
     </section>
     <section class="rail-card">
+      <h3>阅读设置</h3>
+      <p class="meta-line">页面底色：${readerThemeLabels[appState.readerTheme]}<br>翻页方式：${pageModeLabels[appState.pageMode]}</p>
+      <button class="ghost-button" data-open-reader="${book?.id || ""}">进入阅读器</button>
+    </section>
+    <section class="rail-card">
       <h3>最近导入</h3>
       ${appState.books.slice().sort((a, b) => b.createdAt - a.createdAt).slice(0, 4).map(item => `
         <div class="friend-row">
@@ -299,10 +320,6 @@ function renderRail() {
           <span>›</span>
         </div>
       `).join("") || `<p class="meta-line">暂无导入记录。</p>`}
-    </section>
-    <section class="rail-card">
-      <h3>数据操作</h3>
-      <button class="ghost-button" data-export>导出备份</button>
     </section>
   `;
 }
@@ -414,8 +431,7 @@ async function parseEpubFile(file) {
     .map(item => item.getAttribute("idref"))
     .filter(Boolean);
 
-  const chapters = chapterIds.map(id => manifest.get(id)).filter(Boolean);
-  const readableChapters = chapters.filter(item =>
+  const readableChapters = chapterIds.map(id => manifest.get(id)).filter(Boolean).filter(item =>
     /html|xhtml|xml/i.test(item.mediaType) || /\.(xhtml|html?|xml)$/i.test(item.href)
   );
 
@@ -424,7 +440,7 @@ async function parseEpubFile(file) {
     return entry ? htmlToPlainText(strFromU8(entry)) : "";
   }).filter(Boolean).join("\n\n");
 
-  if (!content.trim()) throw new Error("EPUB 未找到可读取的正文，可能是 DRM 加密书或目录异常。");
+  if (!content.trim()) throw new Error("EPUB 未找到可读取正文，可能是 DRM 加密书或目录异常。");
 
   return makeBookRecord(file, {
     kind: "epub",
@@ -477,7 +493,7 @@ async function importBooks(files) {
   appState.currentBookId = imported[0]?.id || appState.currentBookId;
   try {
     saveState();
-  } catch (error) {
+  } catch {
     alert("本地存储空间不足。请导入更小的文本，或先导出备份后清理浏览器存储。");
     appState.books = appState.books.filter(book => !imported.some(item => item.id === book.id));
   }
@@ -492,9 +508,49 @@ function contentPreview(book) {
     .split(/\n{2,}/)
     .map(paragraph => paragraph.trim())
     .filter(Boolean)
-    .slice(0, 80)
+    .slice(0, 90)
     .map(paragraph => `<p>${escapeHtml(paragraph)}</p>`)
     .join("") || "<p>这本书没有可显示的正文。</p>";
+}
+
+function pageCharacterLimit() {
+  return calculatePageCharacterLimit({
+    viewportWidth: window.innerWidth,
+    viewportHeight: window.innerHeight,
+    readerFont: appState.readerFont
+  });
+}
+
+function paginateBook(book) {
+  return paginateText(book.content, pageCharacterLimit());
+}
+
+function renderReaderContent(book) {
+  if (appState.pageMode !== "page") {
+    readerBody.innerHTML = contentPreview(book);
+    readerPercent.textContent = `已读 ${Math.round(book.position || 0)}%`;
+    return;
+  }
+
+  const pages = paginateBook(book);
+  const pageIndex = pageIndexForPosition(book.position, pages.length);
+  readerBody.innerHTML = pages[pageIndex].map(paragraph => `<p>${escapeHtml(paragraph)}</p>`).join("");
+  readerPercent.textContent = `${pageIndex + 1} / ${pages.length} 页`;
+  document.querySelector("#readerPrev").disabled = pageIndex === 0;
+  document.querySelector("#readerNext").disabled = pageIndex === pages.length - 1;
+}
+
+function applyReaderSettings() {
+  document.documentElement.style.setProperty("--reader-size", `${appState.readerFont}px`);
+  readerPage.dataset.theme = appState.readerTheme;
+  readerPage.dataset.mode = appState.pageMode;
+  document.querySelector("#fontValue").textContent = appState.readerFont;
+  document.querySelectorAll("[data-reader-theme]").forEach(button => {
+    button.classList.toggle("active", button.dataset.readerTheme === appState.readerTheme);
+  });
+  document.querySelectorAll("[data-page-mode]").forEach(button => {
+    button.classList.toggle("active", button.dataset.pageMode === appState.pageMode);
+  });
 }
 
 function openReader(bookId = appState.currentBookId) {
@@ -510,11 +566,13 @@ function openReader(bookId = appState.currentBookId) {
   saveState();
 
   document.querySelector("#readerBookTitle").textContent = book.title;
-  document.querySelector("#readerChapter").textContent = `${book.fileName} · 本地文件`;
-  readerBody.innerHTML = contentPreview(book);
+  document.querySelector("#readerChapter").textContent = `${book.fileName} · 本地文件 · ${pageModeLabels[appState.pageMode]}`;
+  renderReaderContent(book);
   readerSlider.value = book.position || 0;
-  readerPercent.textContent = `已读 ${book.position || 0}%`;
-  document.querySelector("#readerTime").textContent = `${book.minutes || 0} 分钟已记录`;
+  document.querySelector("#readerTime").textContent = `${book.minutes || 0} 分钟`;
+  applyReaderSettings();
+  readerSettings.classList.remove("open");
+  readerSettings.setAttribute("aria-hidden", "true");
   const wasOpen = readerOverlay.classList.contains("open");
   readerOverlay.classList.add("open");
   readerOverlay.setAttribute("aria-hidden", "false");
@@ -546,8 +604,25 @@ function updateProgress(value) {
   appState.readingEvents.push({ id: uid("event"), bookId: book.id, at: Date.now(), minutes: diff, progress: next });
   appState.readingEvents = appState.readingEvents.slice(-300);
   saveState();
-  readerPercent.textContent = `已读 ${next}%`;
-  document.querySelector("#readerTime").textContent = `${book.minutes} 分钟已记录`;
+  renderReaderContent(book);
+  document.querySelector("#readerTime").textContent = `${book.minutes} 分钟`;
+  renderContent();
+}
+
+function turnReaderPage(direction) {
+  const book = appState.books.find(item => item.id === activeBookId);
+  if (!book || appState.pageMode !== "page") return;
+  const pages = paginateBook(book);
+  const current = pageIndexForPosition(book.position, pages.length);
+  const next = Math.max(0, Math.min(pages.length - 1, current + direction));
+  if (next === current) return;
+
+  book.position = pagePosition(next, pages.length);
+  book.progress = Math.round(book.position);
+  book.lastOpenedAt = Date.now();
+  readerSlider.value = book.position;
+  saveState();
+  renderReaderContent(book);
   renderContent();
 }
 
@@ -586,11 +661,42 @@ function exportNotes() {
   URL.revokeObjectURL(url);
 }
 
+function exportPrintPages() {
+  const book = appState.books.find(item => item.id === activeBookId);
+  if (!book) return;
+  const pages = paginateBook(book);
+  const currentPage = pageIndexForPosition(book.position, pages.length) + 1;
+  const suggestedEnd = Math.min(pages.length, currentPage + 2);
+  const range = prompt(`输入要打印的页码范围，共 ${pages.length} 页。`, `${currentPage}-${suggestedEnd}`);
+  if (range === null) return;
+
+  const { from, to } = parsePageRange(range, currentPage, pages.length);
+  const printPages = pages.slice(from - 1, to).map((paragraphs, index) => `
+    <section class="print-page">
+      <div class="page-header"><span>${escapeHtml(book.title)}</span><span>${from + index} / ${pages.length}</span></div>
+      ${paragraphs.map(paragraph => `<p>${escapeHtml(paragraph)}</p>`).join("")}
+    </section>
+  `).join("");
+
+  const printWindow = window.open("", "_blank");
+  if (!printWindow) {
+    alert("无法打开打印窗口，请允许弹窗后再试。");
+    return;
+  }
+  printWindow.document.write(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>${escapeHtml(book.title)} 打印页</title><style>
+    @page{margin:18mm 16mm}body{font-family:"Noto Serif SC","Songti SC",serif;color:#202522;background:#fff;line-height:1.9;font-size:13pt;margin:0}.print-page{break-after:page;min-height:240mm;position:relative}.print-page:last-child{break-after:auto}.page-header{display:flex;justify-content:space-between;gap:8mm;color:#66716d;font-size:9pt;margin-bottom:8mm}p{break-inside:avoid;margin:0 0 1em}
+  </style></head><body>${printPages}</body></html>`);
+  printWindow.document.close();
+  printWindow.focus();
+  setTimeout(() => printWindow.print(), 250);
+}
+
 async function importBackup(file) {
   const text = await readFileAsText(file);
   const data = JSON.parse(text);
   appState = { ...defaultState(), ...data };
   saveState();
+  applyReaderSettings();
   renderContent();
 }
 
@@ -645,13 +751,45 @@ document.querySelector("#themeToggle").addEventListener("click", () => {
 
 document.querySelector("#closeReader").addEventListener("click", closeReader);
 document.querySelector("#fontMinus").addEventListener("click", () => {
-  readerFont = Math.max(16, readerFont - 1);
-  document.documentElement.style.setProperty("--reader-size", `${readerFont}px`);
+  appState.readerFont = Math.max(16, appState.readerFont - 1);
+  applyReaderSettings();
+  const book = appState.books.find(item => item.id === activeBookId);
+  if (book) renderReaderContent(book);
+  saveState();
 });
 document.querySelector("#fontPlus").addEventListener("click", () => {
-  readerFont = Math.min(28, readerFont + 1);
-  document.documentElement.style.setProperty("--reader-size", `${readerFont}px`);
+  appState.readerFont = Math.min(28, appState.readerFont + 1);
+  applyReaderSettings();
+  const book = appState.books.find(item => item.id === activeBookId);
+  if (book) renderReaderContent(book);
+  saveState();
 });
+document.querySelector("#readerSettingsBtn").addEventListener("click", () => {
+  const open = readerSettings.classList.toggle("open");
+  readerSettings.setAttribute("aria-hidden", String(!open));
+});
+document.querySelectorAll("[data-reader-theme]").forEach(button => {
+  button.addEventListener("click", () => {
+    appState.readerTheme = button.dataset.readerTheme;
+    applyReaderSettings();
+    saveState();
+    renderContent();
+  });
+});
+document.querySelectorAll("[data-page-mode]").forEach(button => {
+  button.addEventListener("click", () => {
+    appState.pageMode = button.dataset.pageMode;
+    document.querySelector("#readerChapter").textContent = `${currentBook()?.fileName || "本地文件"} · 本地文件 · ${pageModeLabels[appState.pageMode]}`;
+    applyReaderSettings();
+    const book = appState.books.find(item => item.id === activeBookId);
+    if (book) renderReaderContent(book);
+    saveState();
+    renderContent();
+  });
+});
+document.querySelector("#readerPrev").addEventListener("click", () => turnReaderPage(-1));
+document.querySelector("#readerNext").addEventListener("click", () => turnReaderPage(1));
+document.querySelector("#printBtn").addEventListener("click", exportPrintPages);
 document.querySelector("#markBtn").addEventListener("click", addNote);
 readerSlider.addEventListener("change", event => updateProgress(event.target.value));
 readerSlider.addEventListener("input", event => {
@@ -671,4 +809,5 @@ if (appState.theme === "dark") {
   document.documentElement.classList.add("dark");
 }
 
+applyReaderSettings();
 renderContent();
